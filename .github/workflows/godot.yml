@@ -179,14 +179,14 @@ jobs:
             --build-type "$BUILD_TYPE"
 
       - name: Setup JDK 17
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "17"
 
       - name: Setup .NET SDK
         if: ${{ needs.prepare.outputs.use_dotnet == 'true' }}
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: ${{ needs.prepare.outputs.dotnet_version }}
 
