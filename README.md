@@ -25,7 +25,7 @@ Godot CI reads the engine version from Godot.NET.Sdk when available, otherwise f
 
 The generated Android preset is intentionally minimal and ARM64-only. Release exports need a project Android export preset with a valid release keystore configured; the workflow does not inject signing credentials into the project. Prefer keeping keystore files and credentials outside the source repository.
 
-The Android route in `auto.yml` forwards the full native `android.yml` build configuration, including extra Gradle arguments, signing policy, pre-build command, Go version, Release publishing, runner OS, JDK, NDK, and Gradle versions. These Android-specific inputs apply only when routing to the native Android adapter. `build_type=aab` is supported by Android and Flutter; Godot currently exports APK only and reports AAB as unsupported. Runner OS selection controls Android test/build jobs; detection, matrix resolution, and Release jobs remain on Ubuntu.
+The Android route in `auto.yml` forwards the full native `android.yml` build configuration, including extra Gradle arguments, signing policy, CI compatibility command, pre-build command, Go version, Release publishing, Linux/macOS/Windows runner OS, JDK, NDK, and Gradle versions. These Android-specific inputs apply only when routing to the native Android adapter. `build_type=aab` is supported by Android and Flutter; Godot currently exports APK only and reports AAB as unsupported. Runner OS selection controls Android test/build jobs; detection, matrix resolution, and Release jobs remain on Ubuntu.
 ## What this workflow does
 
 The workflow defined in `android.yml`:
@@ -99,10 +99,11 @@ Shared helper responsibilities:
 | **build_options** | Extra Gradle arguments appended to `gradle build` and build tasks. Accepts shell-style quoting or a JSON array of strings. | `string` | empty |
 | **signing** | Whether release signing is allowed. Defaults to disabled; release/AAB tasks use `-Punsigned` unless a complete signing config is detected. Debug tasks keep Gradle/Android's default debug signing and only retry with `-Punsigned` after a signing-related failure. | `boolean` | `false` |
 | **pre_build_command** | Pre-build command before Gradle. Use `auto`, `none`, `skip`, or a custom shell command. | `string` | `auto` |
+| **ci_compat_command** | Bash command run in the temporary source checkout to patch source or Gradle configuration for CI. Changes are not committed to the target repository. Runs in each test/build job before Rust target detection and the pre-build command. | `string` | empty |
 | **go_version** | Go version passed to `actions/setup-go` when the pre-build command needs Go. | `string` | `stable` |
 | **build_test** | Run a separate `gradle build` job before the build matrix. | `boolean` | `false` |
 | **upload_release** | Publish a GitHub Release after successful builds. | `boolean` | `false` |
-| **os_version** | Runner image for test/build jobs. `setup-matrix` and `release` stay on `ubuntu-latest`. | choice: `ubuntu-latest`, `ubuntu-24.04`, `ubuntu-22.04`, `macos-latest`, `macos-26`, `macos-15`, `macos-26-intel`, `macos-15-intel` | `ubuntu-latest` |
+| **os_version** | Runner image for test/build jobs. `setup-matrix` and `release` stay on `ubuntu-latest`. | choice: `ubuntu-latest`, `ubuntu-24.04`, `ubuntu-22.04`, `macos-latest`, `macos-26`, `macos-15`, `macos-26-intel`, `macos-15-intel`, `windows-latest`, `windows-2025`, `windows-2022` | `ubuntu-latest` |
 | **jdk_version** | JDK version. `auto` selects a JDK compatible with the detected AGP and Gradle versions; a number overrides it. | choice: `auto`, `8`, `11`, `17`, `21`, `25`, `26`, `27` | `auto` |
 | **ndk_version** | Android NDK alias. | choice: `r29`, `r28c`, `r27d`, `r26d`, `r25c`, `r24`, `r23c`, `r22b`, `r21e`, `r20b` | `auto` |
 | **gradle_version** | `auto` uses the Wrapper declaration when present, otherwise the detected AGP minimum; if neither is available it uses `8.14.3`. Manual selection applies only when no Wrapper declaration exists. | choice: `auto`, `2.10`, `2.14.1`, `3.3`, `3.5`, `4.1`, `4.10.3`, `5.6.4`, `6.9.4`, `7.0`, `7.6.4`, `8.0`, `8.2`, `8.4`, `8.6`, `8.7`, `8.9`, `8.11.1`, `8.14.3`, `9.1.0`, `9.4.0`, `9.6.0`, `9.8.2` | `auto` |
@@ -123,6 +124,9 @@ Available runner labels include Linux x64 and macOS runners:
 | `macos-15` | macOS arm64, pinned macOS 15 | Apple Silicon builds requiring macOS 15. |
 | `macos-26-intel` | macOS Intel x86_64, pinned macOS 26 | x86_64 macOS builds. |
 | `macos-15-intel` | macOS Intel x86_64, pinned macOS 15 | x86_64 macOS builds with older macOS 15 image. |
+| `windows-latest` | Windows Server 2025 x64, GitHub's current stable Windows image | Native Windows toolchain validation. |
+| `windows-2025` | Windows Server 2025 x64 | Pinned Windows Server 2025 build environment. |
+| `windows-2022` | Windows Server 2022 x64 | Builds requiring the older Windows environment. |
 
 The shared preparation action sets up JDK and Android SDK command-line tools, then installs and verifies the requested NDK in every job that needs Android tooling: stable revisions use Google's SDK Manager, while configured preview revisions use their checksum-pinned official release archives. `setup-matrix` calls it with `run_prebuild=false`; `test` and `build` call it with `run_prebuild=true` so they also resolve, cache, and run pre-build steps. The `test` and `build` jobs also scan Cargo projects and Gradle/Cargo configuration, then install only the Rust standard-library targets required by explicit Android target triples or Android ABI filters. The target list, Cargo manifests, installation status, and failures are written to the Job Summary.
 
@@ -211,6 +215,28 @@ Detected sources include:
 Logs and step summaries show only variable names/sources, never secret values.
 
 ## Pre-build command behavior
+
+## CI compatibility command
+
+`ci_compat_command` handles target-project CI compatibility issues without modifying or pushing the upstream repository. It runs as Bash in the temporary target checkout. When `build_test` is enabled, the test job and each build job execute it independently, so patches should be repeatable and self-contained.
+
+For example, to avoid a collision between a project-defined `PAGE_SIZE` constant and the Android NDK system-header macro, a CI-only patch can rename the project constant and its references:
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+
+root = Path('src/core')
+for path in [*root.rglob('*.h'), *root.rglob('*.hpp'), *root.rglob('*.cpp')]:
+    text = path.read_text(encoding='utf-8')
+    updated = text.replace('PAGE_SIZE', 'kPageSize')
+    if updated != text:
+        path.write_text(updated, encoding='utf-8')
+PY
+```
+
+This is a temporary build workaround; the permanent fix should still be made in the target project. `ci_compat_command` currently provides one command before build preparation, not arbitrary pre/post insertion around individual internal steps. Step-level command hooks are deferred for a later design. Custom commands execute arbitrary Bash and should only be supplied by trusted maintainers.
+
 
 `pre_build_command` is resolved by the shared `.github/scripts/android-ci/resolve-prebuild.py` helper before the test job and before each build matrix job.
 
