@@ -112,7 +112,7 @@ Shared helper responsibilities:
 
 `os_version` controls only the `test` and `build` jobs. The lightweight `setup-matrix` job and the final `release` job always run on `ubuntu-latest` so module discovery and release publishing remain stable.
 
-Available runner labels include Linux x64 and macOS runners:
+Available runner labels include Linux x64, macOS (Apple Silicon / Intel), and Windows x64 runners:
 
 | Runner label | Platform / architecture | Suggested use |
 |---|---|---|
