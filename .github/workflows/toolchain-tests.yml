@@ -126,7 +126,12 @@ jobs:
           set -euo pipefail
           fixture="$RUNNER_TEMP/android-windows-fixture"
           mkdir -p "$fixture"
-          printf '[package]\\nname = "android-windows-check"\\nversion = "0.1.0"\\nedition = "2021"\\n' > "$fixture/Cargo.toml"
+          cat > "$fixture/Cargo.toml" <<'EOF'
+          [package]
+          name = "android-windows-check"
+          version = "0.1.0"
+          edition = "2021"
+          EOF
           cat > "$fixture/build.gradle" <<'EOF'
           tasks.register('buildNative', Exec) {
               commandLine('cargo', 'build', '--target', 'aarch64-linux-android')
@@ -154,7 +159,7 @@ jobs:
           run_prebuild: 'true'
           compatibility_command: |
             test -f Cargo.toml
-            printf 'patched by CI compatibility command\\n' > ci-compatibility-marker.txt
+            printf '%s\\n' 'patched by CI compatibility command' > ci-compatibility-marker.txt
 
       - name: Verify Windows NDK, Rust target, and compatibility command
         shell: bash
@@ -165,6 +170,5 @@ jobs:
           test -f "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/windows-x86_64/bin/llvm-strip.exe"
           "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/windows-x86_64/bin/llvm-strip.exe" --version
           mkdir -p "$WINDOWS_ANDROID_FIXTURE/out"
-          rustc --target aarch64-linux-android --crate-type lib --emit metadata \\
-            "$WINDOWS_ANDROID_FIXTURE/lib.rs" --out-dir "$WINDOWS_ANDROID_FIXTURE/out"
+          rustc --target aarch64-linux-android --crate-type lib --emit metadata "$WINDOWS_ANDROID_FIXTURE/lib.rs" --out-dir "$WINDOWS_ANDROID_FIXTURE/out"
           test -n "$(find "$WINDOWS_ANDROID_FIXTURE/out" -maxdepth 1 -name '*.rmeta' -print -quit)"
