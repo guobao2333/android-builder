@@ -7,6 +7,7 @@ resolve_default_sdk_root() {
   case "$(uname -s)" in
     Darwin) echo "$HOME/Library/Android/sdk" ;;
     Linux) echo "/usr/local/lib/android/sdk" ;;
+    MINGW*|MSYS*|CYGWIN*) echo "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-${LOCALAPPDATA:-}/Android/Sdk}}" ;;
     *) echo "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}" ;;
   esac
 }
@@ -27,6 +28,7 @@ resolve_ndk_platform() {
   case "$(uname -s)" in
     Darwin) echo "darwin" ;;
     Linux) echo "linux" ;;
+    MINGW*|MSYS*|CYGWIN*) echo "windows" ;;
     *)
       echo "::error::Unsupported NDK preview archive host OS: $(uname -s)"
       exit 1
@@ -34,15 +36,34 @@ resolve_ndk_platform() {
   esac
 }
 
+IS_WINDOWS_HOST=false
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) IS_WINDOWS_HOST=true ;;
+esac
+
 DEFAULT_SDK_ROOT="$(resolve_default_sdk_root)"
 SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$DEFAULT_SDK_ROOT}}"
+if [ "$IS_WINDOWS_HOST" = true ]; then
+  command -v cygpath >/dev/null 2>&1 || {
+    echo "::error::cygpath is required to normalize Windows Android SDK paths in Git Bash."
+    exit 1
+  }
+  SDK_ROOT="$(cygpath -u "$SDK_ROOT")"
+  RUNNER_TEMP_POSIX="$(cygpath -u "${RUNNER_TEMP:-${TMPDIR:-/tmp}}")"
+else
+  RUNNER_TEMP_POSIX="${RUNNER_TEMP:-${TMPDIR:-/tmp}}"
+fi
 echo "Android SDK paths: ANDROID_HOME=${ANDROID_HOME:-<unset>} ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-<unset>} SDK_ROOT=$SDK_ROOT"
 echo "Resolved SDK root: $(readlink -f "$SDK_ROOT" 2>/dev/null || echo "$SDK_ROOT")"
 
 REQUESTED_NDK_VERSION="${REQUESTED_NDK_VERSION:-}"
 NDK_HOST_TAG="$(resolve_ndk_host_tag)"
 NDK_PLATFORM="$(resolve_ndk_platform)"
-TOOLCHAIN_REL="toolchains/llvm/prebuilt/${NDK_HOST_TAG}/bin/llvm-strip"
+NDK_STRIP_NAME=llvm-strip
+if [ "$IS_WINDOWS_HOST" = true ]; then
+  NDK_STRIP_NAME=llvm-strip.exe
+fi
+TOOLCHAIN_REL="toolchains/llvm/prebuilt/${NDK_HOST_TAG}/bin/${NDK_STRIP_NAME}"
 
 resolve_ndk_revision() {
   python3 "$SCRIPT_DIR/ndk_versions.py" --resolve "$1"
@@ -72,7 +93,9 @@ read_ndk_pkg_revision() {
 
 has_llvm_strip() {
   local dir="${1:-}"
-  [ -n "$dir" ] && [ -x "$dir/$TOOLCHAIN_REL" ]
+  [ -n "$dir" ] && [ -f "$dir/$TOOLCHAIN_REL" ] && {
+    [ "$IS_WINDOWS_HOST" = true ] || [ -x "$dir/$TOOLCHAIN_REL" ]
+  }
 }
 
 is_requested_revision() {
@@ -156,7 +179,8 @@ install_preview_ndk() {
     return 1
   fi
 
-  work_dir="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/ndk-preview.XXXXXX")"
+  temp_root="$RUNNER_TEMP_POSIX"
+  work_dir="$(mktemp -d "$temp_root/ndk-preview.XXXXXX")"
   archive="$work_dir/ndk-preview.$archive_format"
   extract_dir="$work_dir/extracted"
   staging_dir="$SDK_ROOT/ndk/.install-${REQUESTED_NDK_REVISION}-$$"
@@ -178,12 +202,15 @@ install_preview_ndk() {
 
   case "$archive_format" in
     zip)
-      command -v unzip >/dev/null 2>&1 || {
-        echo "::error::unzip is required to extract the NDK archive."
+      if command -v unzip >/dev/null 2>&1; then
+        unzip -q "$archive" -d "$extract_dir"
+      elif command -v 7z >/dev/null 2>&1; then
+        7z x "$archive" "-o$extract_dir" -y >/dev/null
+      else
+        echo "::error::unzip or 7z is required to extract the NDK archive."
         rm -rf "$work_dir"
         return 1
-      }
-      unzip -q "$archive" -d "$extract_dir"
+      fi
       ;;
     dmg)
       command -v hdiutil >/dev/null 2>&1 || {
@@ -242,14 +269,47 @@ install_preview_ndk() {
 
 install_sdkmanager_ndk() {
   local sdkmanager
-  sdkmanager="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
-  if [ ! -x "$sdkmanager" ]; then
-    sdkmanager="$(command -v sdkmanager || true)"
+  if [ "$IS_WINDOWS_HOST" = true ]; then
+    sdkmanager="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager.bat"
+  else
+    sdkmanager="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
   fi
-  if [ -z "$sdkmanager" ]; then
+  if [ ! -f "$sdkmanager" ]; then
+    if [ "$IS_WINDOWS_HOST" = true ]; then
+      sdkmanager="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager.bat -print -quit 2>/dev/null || true)"
+    else
+      sdkmanager="$(command -v sdkmanager || true)"
+    fi
+  fi
+  if [ -z "$sdkmanager" ] || [ ! -f "$sdkmanager" ]; then
     echo "::error::sdkmanager was not found; cannot install ndk;$REQUESTED_NDK_REVISION."
     exit 1
   fi
+
+  run_sdkmanager() {
+    if [ "$IS_WINDOWS_HOST" = true ]; then
+      local command_file command_file_win sdkmanager_win sdk_root_win status
+      command_file="$(mktemp "$RUNNER_TEMP_POSIX/sdkmanager.XXXXXX.cmd")"
+      sdkmanager_win="$(cygpath -w "$sdkmanager")"
+      sdk_root_win="$(cygpath -w "$SDK_ROOT")"
+      {
+        printf '@echo off\r\n'
+        printf 'call "%s" --sdk_root="%s"' "$sdkmanager_win" "$sdk_root_win"
+        for arg in "$@"; do
+          printf ' "%s"' "$arg"
+        done
+        printf '\r\nexit /b %%ERRORLEVEL%%\r\n'
+      } > "$command_file"
+      command_file_win="$(cygpath -w "$command_file")"
+      set +e
+      MSYS2_ARG_CONV_EXCL='*' cmd.exe /d /c "\"$command_file_win\""
+      status=$?
+      set -e
+      rm -f "$command_file"
+      return "$status"
+    fi
+    "$sdkmanager" --sdk_root="$SDK_ROOT" "$@"
+  }
 
   echo "Installing stable SDK Manager package ndk;$REQUESTED_NDK_REVISION."
   echo "sdkmanager: $sdkmanager"
@@ -257,13 +317,10 @@ install_sdkmanager_ndk() {
 
   set +e
   set +o pipefail
-  yes 2>/dev/null | "$sdkmanager" --sdk_root="$SDK_ROOT" --licenses >/dev/null
-  license_pipeline_status=( "${PIPESTATUS[@]}" )
-  license_status="${license_pipeline_status[1]:-1}"
-
-  yes 2>/dev/null | "$sdkmanager" --sdk_root="$SDK_ROOT" --install "ndk;$REQUESTED_NDK_REVISION"
-  install_pipeline_status=( "${PIPESTATUS[@]}" )
-  install_status="${install_pipeline_status[1]:-1}"
+  yes 2>/dev/null | run_sdkmanager --licenses >/dev/null
+  license_status=$?
+  yes 2>/dev/null | run_sdkmanager --install "ndk;$REQUESTED_NDK_REVISION"
+  install_status=$?
   set -o pipefail
   set -e
 
@@ -289,9 +346,13 @@ mkdir -p "$SDK_ROOT/ndk"
 COMPLETE_NDK_DIR="$(find_complete_requested_ndk || true)"
 
 if [ -n "$COMPLETE_NDK_DIR" ] && [ "$COMPLETE_NDK_DIR" != "$CANONICAL_NDK_DIR" ]; then
-  echo "Found complete requested NDK at $COMPLETE_NDK_DIR; linking it to $CANONICAL_NDK_DIR for Gradle ndkVersion resolution."
+  echo "Found complete requested NDK at $COMPLETE_NDK_DIR; making it available at $CANONICAL_NDK_DIR for Gradle ndkVersion resolution."
   rm -rf "$CANONICAL_NDK_DIR"
-  ln -s "$COMPLETE_NDK_DIR" "$CANONICAL_NDK_DIR"
+  if [ "$IS_WINDOWS_HOST" = true ]; then
+    cp -a "$COMPLETE_NDK_DIR" "$CANONICAL_NDK_DIR"
+  else
+    ln -s "$COMPLETE_NDK_DIR" "$CANONICAL_NDK_DIR"
+  fi
 fi
 
 if ! has_llvm_strip "$CANONICAL_NDK_DIR" || ! is_requested_revision "$CANONICAL_NDK_DIR"; then
@@ -312,12 +373,22 @@ if ! has_llvm_strip "$CANONICAL_NDK_DIR" || ! is_requested_revision "$CANONICAL_
 fi
 
 {
-  echo "ANDROID_NDK_HOME=$CANONICAL_NDK_DIR"
-  echo "ANDROID_NDK_ROOT=$CANONICAL_NDK_DIR"
+  exported_ndk_dir="$CANONICAL_NDK_DIR"
+  exported_ndk_bin="$CANONICAL_NDK_DIR/toolchains/llvm/prebuilt/$NDK_HOST_TAG/bin"
+  if [ "$IS_WINDOWS_HOST" = true ]; then
+    exported_ndk_dir="$(cygpath -m "$exported_ndk_dir")"
+    exported_ndk_bin="$(cygpath -w "$exported_ndk_bin")"
+  fi
+  echo "ANDROID_NDK_HOME=$exported_ndk_dir"
+  echo "ANDROID_NDK_ROOT=$exported_ndk_dir"
 } >> "$GITHUB_ENV"
 {
-  echo "$CANONICAL_NDK_DIR"
-  echo "$CANONICAL_NDK_DIR/toolchains/llvm/prebuilt/$NDK_HOST_TAG/bin"
+  if [ "$IS_WINDOWS_HOST" = true ]; then
+    echo "$exported_ndk_dir"
+  else
+    echo "$CANONICAL_NDK_DIR"
+  fi
+  echo "$exported_ndk_bin"
 } >> "$GITHUB_PATH"
 
 echo "NDK verified: $REQUESTED_NDK_VERSION -> base=$REQUESTED_NDK_REVISION Pkg.Revision=$REQUESTED_NDK_PKG_REVISION ($CANONICAL_NDK_DIR, host=$NDK_HOST_TAG)"
