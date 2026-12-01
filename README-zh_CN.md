@@ -113,7 +113,7 @@ workflow 会把运行 workflow 的仓库按 `github.sha` checkout 到单独的 h
 
 `os_version` 只控制 `test` 和 `build` jobs。轻量的 `setup-matrix` job 和最终的 `release` job 始终运行在 `ubuntu-latest`，以保持模块探测和发布流程稳定。
 
-可选 runner label 包括 Linux x64 和 macOS runner：
+可选 runner label 包括 Linux x64、macOS（Apple Silicon / Intel）和 Windows x64 runner：
 
 | Runner label | 平台 / 架构 | 建议用途 |
 |---|---|---|
