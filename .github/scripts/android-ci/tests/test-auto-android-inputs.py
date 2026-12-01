@@ -19,6 +19,7 @@ FORWARDED_ANDROID_INPUTS = (
     "build_options",
     "signing",
     "pre_build_command",
+    "ci_compat_command",
     "go_version",
     "build_test",
     "upload_release",
@@ -101,8 +102,8 @@ class AutoAndroidInputsTest(unittest.TestCase):
                 self.assertEqual(property_value(native, "default"), property_value(automatic, "default"))
                 self.assertEqual(option_values(native), option_values(automatic))
 
-        for name in ("build_options", "signing", "pre_build_command", "go_version",
-                     "build_test", "upload_release"):
+        for name in ("build_options", "signing", "pre_build_command", "ci_compat_command",
+                     "go_version", "build_test", "upload_release"):
             with self.subTest(input=name):
                 self.assertEqual(
                     property_value(self.android_inputs[name], "default"),
@@ -118,9 +119,21 @@ class AutoAndroidInputsTest(unittest.TestCase):
                     rf"(?m)^      {re.escape(name)}:\s*\$\{{\{{\s*inputs\.{re.escape(name)}\s*\}}\}}$",
                 )
 
+    def test_both_android_workflows_offer_windows_runners(self) -> None:
+        for workflow, inputs in (("android", self.android_inputs), ("auto", self.auto_inputs)):
+            with self.subTest(workflow=workflow):
+                runners = option_values(inputs["os_version"])
+                self.assertIn("windows-latest", runners)
+                self.assertIn("windows-2025", runners)
+                self.assertIn("windows-2022", runners)
+
     def test_auto_rejects_aab_for_godot_instead_of_silently_exporting_apk(self) -> None:
         self.assertIn("inputs.build_type == 'aab'", self.auto_source)
         self.assertIn("The Godot adapter exports APK files only", self.auto_source)
+
+    def test_compatibility_command_is_forwarded_to_android_adapter(self) -> None:
+        self.assertIn("ci_compat_command: ${{ inputs.ci_compat_command }}", self.auto_source)
+        self.assertIn("compatibility_command: ${{ inputs.ci_compat_command }}", self.android_source)
 
 
 if __name__ == "__main__":
