@@ -33,6 +33,10 @@ inputs:
     description: Pre-build command input passed to resolve-prebuild.py.
     required: false
     default: 'none'
+  compatibility_command:
+    description: Bash command applied to the temporary project checkout before native and Gradle build steps.
+    required: false
+    default: ''
   go_version:
     description: Go version for pre-build commands that need Go.
     required: false
@@ -55,6 +59,28 @@ runs:
         echo "Runner label: ${{ inputs.runner_label }}"
         echo "Runner OS: ${RUNNER_OS:-unknown}"
         echo "Runner architecture: ${RUNNER_ARCH:-unknown}"
+
+    # Windows images expose Python as `python`; shared scripts use `python3`.
+    - name: Setup Python for Windows CI helpers
+      if: ${{ runner.os == 'Windows' }}
+      uses: actions/setup-python@v6
+      with:
+        python-version: '3.12'
+
+    - name: Add python3 alias for Windows Git Bash
+      if: ${{ runner.os == 'Windows' }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        python --version
+        alias_dir="$RUNNER_TEMP/ci-bin"
+        mkdir -p "$alias_dir"
+        cat > "$alias_dir/python3" <<'EOF'
+        #!/usr/bin/env bash
+        exec python "$@"
+        EOF
+        chmod +x "$alias_dir/python3"
+        echo "$(cygpath -w "$alias_dir")" >> "$GITHUB_PATH"
 
     # sdkmanager requires JDK 17+, even when the target project needs a legacy JDK.
     - name: Setup JDK for Android SDK tools
@@ -134,6 +160,16 @@ runs:
       with:
         java-version: ${{ inputs.jdk_version }}
         distribution: temurin
+
+    - name: Apply CI compatibility command
+      if: ${{ inputs.run_prebuild == 'true' && inputs.compatibility_command != '' }}
+      shell: bash
+      working-directory: ${{ inputs.project_dir }}
+      env:
+        CI_COMPATIBILITY_COMMAND: ${{ inputs.compatibility_command }}
+      run: |
+        set -euo pipefail
+        bash -eo pipefail -c "$CI_COMPATIBILITY_COMMAND"
 
     # Cargo cross-compilation needs Rust's target standard library in addition
     # to the Android NDK linker/Clang tools installed above.
