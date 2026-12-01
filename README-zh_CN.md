@@ -6,6 +6,7 @@
 
 ---
 
+Auto Android 的 Android 路由会完整转发原生 `android.yml` 的构建参数，包括额外 Gradle 参数、签名策略、pre-build 命令、Go 版本、Release 上传、Runner OS、JDK、NDK 和 Gradle 版本；这些 Android 专用参数仅在路由到原生 Android 适配器时生效。`build_type=aab` 也可用于 Android/Flutter；Godot 当前只导出 APK，选择 AAB 时会明确提示不支持。Runner OS 只控制 Android 的 test/build jobs，探测、矩阵解析和 Release job 仍使用 Ubuntu。
 ## 项目识别与自动路由
 
 首次使用或不确定目标仓库属于哪种 Android 工程时，优先运行 **auto.yml（Auto Android Build）**。它会先检查目标仓库，再把同一份源码 SHA 路由到已支持的构建适配器：
