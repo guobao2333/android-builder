@@ -129,12 +129,24 @@ class NdkPreviewMetadataTests(unittest.TestCase):
             },
         )
 
+    def test_windows_preview_archive_uses_official_url_and_sha1(self):
+        metadata = resolve_preview_download("29.0.13113456", "windows")
+        self.assertEqual(
+            metadata,
+            {
+                "pkg_revision": "29.0.13113456-beta1",
+                "url": "https://dl.google.com/android/repository/android-ndk-r29-beta1-windows.zip",
+                "sha1": "90347ffa01dd1833b9ff116865958976fd66c264",
+                "format": "zip",
+            },
+        )
+
     def test_stable_ndk_does_not_use_preview_archive(self):
         self.assertIsNone(resolve_preview_download("r29", "linux"))
 
     def test_preview_archive_rejects_unmapped_platform(self):
         with self.assertRaises(ValueError):
-            resolve_preview_download("29.0.13113456", "windows")
+            resolve_preview_download("29.0.13113456", "freebsd")
 
 
 if __name__ == "__main__":
