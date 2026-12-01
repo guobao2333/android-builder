@@ -159,7 +159,7 @@ jobs:
           run_prebuild: 'true'
           compatibility_command: |
             test -f Cargo.toml
-            printf '%s\\n' 'patched by CI compatibility command' > ci-compatibility-marker.txt
+            printf '%s\n' 'patched by CI compatibility command' > ci-compatibility-marker.txt
 
       - name: Verify Windows NDK, Rust target, and compatibility command
         shell: bash
