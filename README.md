@@ -25,6 +25,7 @@ Godot CI reads the engine version from Godot.NET.Sdk when available, otherwise f
 
 The generated Android preset is intentionally minimal and ARM64-only. Release exports need a project Android export preset with a valid release keystore configured; the workflow does not inject signing credentials into the project. Prefer keeping keystore files and credentials outside the source repository.
 
+The Android route in `auto.yml` forwards the full native `android.yml` build configuration, including extra Gradle arguments, signing policy, pre-build command, Go version, Release publishing, runner OS, JDK, NDK, and Gradle versions. These Android-specific inputs apply only when routing to the native Android adapter. `build_type=aab` is supported by Android and Flutter; Godot currently exports APK only and reports AAB as unsupported. Runner OS selection controls Android test/build jobs; detection, matrix resolution, and Release jobs remain on Ubuntu.
 ## What this workflow does
 
 The workflow defined in `android.yml`:
