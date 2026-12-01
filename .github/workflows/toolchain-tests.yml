@@ -112,3 +112,59 @@ jobs:
           set -euo pipefail
           bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash) latest "$RUNNER_TEMP"
           "$RUNNER_TEMP/actionlint" -color
+
+  test-windows-android-toolchain:
+    name: Windows Android toolchain integration
+    runs-on: windows-2025
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Create Android Rust fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          fixture="$RUNNER_TEMP/android-windows-fixture"
+          mkdir -p "$fixture"
+          printf '[package]\\nname = "android-windows-check"\\nversion = "0.1.0"\\nedition = "2021"\\n' > "$fixture/Cargo.toml"
+          cat > "$fixture/build.gradle" <<'EOF'
+          tasks.register('buildNative', Exec) {
+              commandLine('cargo', 'build', '--target', 'aarch64-linux-android')
+          }
+          EOF
+          cat > "$fixture/lib.rs" <<'EOF'
+          #![no_std]
+          pub fn windows_target_check(value: u32) -> u32 {
+              value + 1
+          }
+          EOF
+          echo "WINDOWS_ANDROID_FIXTURE=$fixture" >> "$GITHUB_ENV"
+
+      - name: Prepare Windows Android toolchain
+        uses: ./.github/actions/android-ci-prepare
+        with:
+          helpers_dir: ${{ github.workspace }}/.github/scripts/android-ci
+          project_dir: ${{ runner.temp }}/android-windows-fixture
+          runner_label: windows-2025
+          jdk_version: '17'
+          ndk_version: 'r27d'
+          gradle_version: '8.14.3'
+          use_gradle_wrapper: 'false'
+          gradle_install_mode: 'none'
+          run_prebuild: 'true'
+          compatibility_command: |
+            test -f Cargo.toml
+            printf 'patched by CI compatibility command\\n' > ci-compatibility-marker.txt
+
+      - name: Verify Windows NDK, Rust target, and compatibility command
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f "$WINDOWS_ANDROID_FIXTURE/ci-compatibility-marker.txt"
+          grep -Fxq 'patched by CI compatibility command' "$WINDOWS_ANDROID_FIXTURE/ci-compatibility-marker.txt"
+          test -f "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/windows-x86_64/bin/llvm-strip.exe"
+          "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/windows-x86_64/bin/llvm-strip.exe" --version
+          mkdir -p "$WINDOWS_ANDROID_FIXTURE/out"
+          rustc --target aarch64-linux-android --crate-type lib --emit metadata \\
+            "$WINDOWS_ANDROID_FIXTURE/lib.rs" --out-dir "$WINDOWS_ANDROID_FIXTURE/out"
+          test -n "$(find "$WINDOWS_ANDROID_FIXTURE/out" -maxdepth 1 -name '*.rmeta' -print -quit)"
