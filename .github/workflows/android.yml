@@ -53,6 +53,11 @@ on:
         required: false
         default: 'auto'
 
+      ci_compat_command:
+        description: 'Bash command to patch the temporary checkout for CI compatibility before native/Gradle build steps'
+        required: false
+        default: ''
+
       go_version:
         description: 'Go Version for pre-build commands that need Go'
         required: false
@@ -82,6 +87,9 @@ on:
           - macos-15
           - macos-26-intel
           - macos-15-intel
+          - windows-latest
+          - windows-2025
+          - windows-2022
 
       jdk_version:
         description: 'JDK Version (auto selects a version compatible with AGP and Gradle)'
@@ -142,6 +150,10 @@ on:
         type: string
         required: false
         default: "auto"
+      ci_compat_command:
+        type: string
+        required: false
+        default: ""
       go_version:
         type: string
         required: false
@@ -812,6 +824,7 @@ jobs:
               "signing_config_sources": ${{ toJson(steps.signing.outputs.signing_config_sources || 'none') }},
               "unsigned_reason": ${{ toJson(steps.signing.outputs.unsigned_reason) }},
               "pre_build_command": ${{ toJson(inputs.pre_build_command) }},
+              "ci_compat_command_configured": ${{ toJson(inputs.ci_compat_command != '') }},
               "go_version": ${{ toJson(inputs.go_version) }},
               "build_test": ${{ toJson(inputs.build_test) }},
               "upload_release": ${{ toJson(inputs.upload_release) }},
@@ -902,6 +915,7 @@ jobs:
           use_gradle_wrapper: ${{ needs.setup-matrix.outputs.use_wrapper }}
           gradle_install_mode: ${{ needs.setup-matrix.outputs.gradle_install_mode }}
           pre_build_command: ${{ inputs.pre_build_command }}
+          compatibility_command: ${{ inputs.ci_compat_command }}
           go_version: ${{ inputs.go_version }}
           repository_name: ${{ needs.setup-matrix.outputs.repository_name }}
           source_sha: ${{ needs.setup-matrix.outputs.source_sha }}
@@ -975,6 +989,7 @@ jobs:
           use_gradle_wrapper: ${{ needs.setup-matrix.outputs.use_wrapper }}
           gradle_install_mode: ${{ needs.setup-matrix.outputs.gradle_install_mode }}
           pre_build_command: ${{ inputs.pre_build_command }}
+          compatibility_command: ${{ inputs.ci_compat_command }}
           go_version: ${{ inputs.go_version }}
           repository_name: ${{ needs.setup-matrix.outputs.repository_name }}
           source_sha: ${{ needs.setup-matrix.outputs.source_sha }}
