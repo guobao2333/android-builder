@@ -51,6 +51,10 @@ on:
         description: "Android: pre-build command (auto, none, or a shell command)"
         required: false
         default: "auto"
+      ci_compat_command:
+        description: "Android: Bash command to patch the temporary checkout for CI compatibility before build steps"
+        required: false
+        default: ""
       go_version:
         description: "Android: Go version for pre-build commands that need Go"
         required: false
@@ -74,6 +78,9 @@ on:
           - macos-15
           - macos-26-intel
           - macos-15-intel
+          - windows-latest
+          - windows-2025
+          - windows-2022
       jdk_version:
         description: "Android: JDK version (auto selects a version compatible with AGP and Gradle)"
         required: true
@@ -202,6 +209,7 @@ jobs:
       build_options: ${{ inputs.build_options }}
       signing: ${{ inputs.signing }}
       pre_build_command: ${{ inputs.pre_build_command }}
+      ci_compat_command: ${{ inputs.ci_compat_command }}
       go_version: ${{ inputs.go_version }}
       build_test: ${{ inputs.build_test }}
       upload_release: ${{ inputs.upload_release }}
