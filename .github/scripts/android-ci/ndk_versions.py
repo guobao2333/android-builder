@@ -32,6 +32,11 @@ NDK_PREVIEW_DOWNLOADS = {
                 "sha1": "b3a8e0d8147de981478c8edefe4036440910ee46",
                 "format": "dmg",
             },
+            "windows": {
+                "url": "https://dl.google.com/android/repository/android-ndk-r29-beta1-windows.zip",
+                "sha1": "90347ffa01dd1833b9ff116865958976fd66c264",
+                "format": "zip",
+            },
         },
     },
 }
@@ -90,7 +95,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     version_group.add_argument("--resolve", metavar="VERSION", help="Print the NDK base revision.")
     version_group.add_argument("--pkg-revision", metavar="VERSION", help="Print source.properties Pkg.Revision.")
     version_group.add_argument("--preview-download", metavar="VERSION", help="Print official preview download metadata.")
-    parser.add_argument("--platform", choices=("linux", "darwin"), help="Host platform for --preview-download.")
+    parser.add_argument("--platform", choices=("linux", "darwin", "windows"), help="Host platform for --preview-download.")
     parser.add_argument("--aliases", action="store_true", help="Print supported aliases as a comma-separated list.")
     parser.add_argument("--choices-json", action="store_true", help="Print supported workflow choices as a JSON-style list.")
     return parser.parse_args(argv)
