@@ -167,8 +167,13 @@ jobs:
           set -euo pipefail
           test -f "$WINDOWS_ANDROID_FIXTURE/ci-compatibility-marker.txt"
           grep -Fxq 'patched by CI compatibility command' "$WINDOWS_ANDROID_FIXTURE/ci-compatibility-marker.txt"
-          test -f "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/windows-x86_64/bin/llvm-strip.exe"
-          "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/windows-x86_64/bin/llvm-strip.exe" --version
+          ndk_bin="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/windows-x86_64/bin"
+          test -f "$ndk_bin/llvm-strip.exe"
+          "$ndk_bin/llvm-strip.exe" --version
+          test -f "$ndk_bin/clang.exe"
+          printf '%s\\n' 'int windows_ndk_check(void) { return 1; }' > "$WINDOWS_ANDROID_FIXTURE/ndk-check.c"
+          "$ndk_bin/clang.exe" --target=aarch64-linux-android35 --sysroot="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/windows-x86_64/sysroot" -c "$WINDOWS_ANDROID_FIXTURE/ndk-check.c" -o "$WINDOWS_ANDROID_FIXTURE/ndk-check.o"
+          test -s "$WINDOWS_ANDROID_FIXTURE/ndk-check.o"
           mkdir -p "$WINDOWS_ANDROID_FIXTURE/out"
           rustc --target aarch64-linux-android --crate-type lib --emit metadata "$WINDOWS_ANDROID_FIXTURE/lib.rs" --out-dir "$WINDOWS_ANDROID_FIXTURE/out"
           test -n "$(find "$WINDOWS_ANDROID_FIXTURE/out" -maxdepth 1 -name '*.rmeta' -print -quit)"
