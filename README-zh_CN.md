@@ -6,7 +6,7 @@
 
 ---
 
-Auto Android 的 Android 路由会完整转发原生 `android.yml` 的构建参数，包括额外 Gradle 参数、签名策略、pre-build 命令、Go 版本、Release 上传、Runner OS、JDK、NDK 和 Gradle 版本；这些 Android 专用参数仅在路由到原生 Android 适配器时生效。`build_type=aab` 也可用于 Android/Flutter；Godot 当前只导出 APK，选择 AAB 时会明确提示不支持。Runner OS 只控制 Android 的 test/build jobs，探测、矩阵解析和 Release job 仍使用 Ubuntu。
+Auto Android 的 Android 路由会完整转发原生 `android.yml` 的构建参数，包括额外 Gradle 参数、签名策略、CI 兼容命令、pre-build 命令、Go 版本、Release 上传、Linux/macOS/Windows Runner OS、JDK、NDK 和 Gradle 版本；这些 Android 专用参数仅在路由到原生 Android 适配器时生效。`build_type=aab` 也可用于 Android/Flutter；Godot 当前只导出 APK，选择 AAB 时会明确提示不支持。Runner OS 只控制 Android 的 test/build jobs，探测、矩阵解析和 Release job 仍使用 Ubuntu。
 ## 项目识别与自动路由
 
 首次使用或不确定目标仓库属于哪种 Android 工程时，优先运行 **auto.yml（Auto Android Build）**。它会先检查目标仓库，再把同一份源码 SHA 路由到已支持的构建适配器：
@@ -100,10 +100,11 @@ workflow 会把运行 workflow 的仓库按 `github.sha` checkout 到单独的 h
 | **build_options** | 附加到 `gradle build` 和具体构建任务后的额外 Gradle 参数。支持 shell 风格引号或字符串组成的 JSON 数组。 | `string` | 空 |
 | **signing** | 是否允许 release 签名构建。默认关闭；release/AAB 任务在未检测到完整签名配置时会使用 `-Punsigned`。debug 保留 Android/Gradle 默认测试签名，只在疑似签名失败时重试兜底。 | `boolean` | `false` |
 | **pre_build_command** | Gradle 前置构建命令。可用 `auto`、`none`、`skip` 或自定义 shell 命令。 | `string` | `auto` |
+| **ci_compat_command** | 在临时源码检出目录执行的 Bash 兼容命令，可用于改写源码/Gradle 配置以适配 CI，不会提交回目标仓库；在每个 test/build job 中、Rust target 探测与 pre-build 之前执行。 | `string` | 空 |
 | **go_version** | 当前置构建需要 Go 时传给 `actions/setup-go` 的 Go 版本。 | `string` | `stable` |
 | **build_test** | 是否在 build matrix 前单独运行 `gradle build`。 | `boolean` | `false` |
 | **upload_release** | 构建成功后是否发布 GitHub Release。 | `boolean` | `false` |
-| **os_version** | test/build job 使用的 runner 镜像。`setup-matrix` 和 `release` 固定使用 `ubuntu-latest`。 | choice: `ubuntu-latest`, `ubuntu-24.04`, `ubuntu-22.04`, `macos-latest`, `macos-26`, `macos-15`, `macos-26-intel`, `macos-15-intel` | `ubuntu-latest` |
+| **os_version** | test/build job 使用的 runner 镜像。`setup-matrix` 和 `release` 固定使用 `ubuntu-latest`。 | choice: `ubuntu-latest`, `ubuntu-24.04`, `ubuntu-22.04`, `macos-latest`, `macos-26`, `macos-15`, `macos-26-intel`, `macos-15-intel`, `windows-latest`, `windows-2025`, `windows-2022` | `ubuntu-latest` |
 | **jdk_version** | JDK 版本。`auto` 会根据识别到的 AGP 和 Gradle 选择兼容版本，也可以手动指定。 | choice: `auto`, `8`, `11`, `17`, `21`, `25`, `26`, `27` | `auto` |
 | **ndk_version** | Android NDK alias。 | choice: `r29`, `r28c`, `r27d`, `r26d`, `r25c`, `r24`, `r23c`, `r22b`, `r21e`, `r20b` | `auto` |
 | **gradle_version** | `auto` 优先采用 Wrapper 声明的版本；没有 Wrapper 时根据 AGP 兼容表选择；两者都无法识别时使用默认 `8.14.3`。手动选择只作用于无 Wrapper 声明的情况。 | choice: `auto`, `2.10`, `2.14.1`, `3.3`, `3.5`, `4.1`, `4.10.3`, `5.6.4`, `6.9.4`, `7.0`, `7.6.4`, `8.0`, `8.2`, `8.4`, `8.6`, `8.7`, `8.9`, `8.11.1`, `8.14.3`, `9.1.0`, `9.4.0`, `9.6.0`, `9.8.2` | `auto` |
@@ -124,6 +125,9 @@ workflow 会把运行 workflow 的仓库按 `github.sha` checkout 到单独的 h
 | `macos-15` | macOS arm64，固定 macOS 15 | 需要 macOS 15 的 Apple Silicon 构建。 |
 | `macos-26-intel` | macOS Intel x86_64，固定 macOS 26 | x86_64 macOS 构建。 |
 | `macos-15-intel` | macOS Intel x86_64，固定 macOS 15 | 使用较旧 macOS 15 镜像的 x86_64 macOS 构建。 |
+| `windows-latest` | Windows Server 2025 x64，GitHub 当前稳定 Windows 镜像 | Windows 原生工具链验证。 |
+| `windows-2025` | Windows Server 2025 x64 | 固定 Windows Server 2025 构建环境。 |
+| `windows-2022` | Windows Server 2022 x64 | 需要较旧 Windows 构建环境。 |
 
 共享准备 action 会在每个需要 Android 工具链的 job 中设置 JDK 和 Android SDK 命令行工具，并安装、校验请求的 NDK：稳定版使用 Google SDK Manager，已登记的预览版使用带固定校验和的官方发布归档。`setup-matrix` 调用时使用 `run_prebuild=false`；`test` 和 `build` 调用时使用 `run_prebuild=true`，因此还会解析、缓存并执行 pre-build 步骤。 在 `test` 和 `build` 中还会扫描 Cargo 项目及 Gradle/Cargo 配置，按显式 Rust target 或 Android ABI filters 安装对应 Rust 标准库 target；不会无条件安装全部 ABI。安装状态、Cargo manifest、target 和失败原因会写入 Job Summary。
 
@@ -212,6 +216,28 @@ shell 风格格式使用 POSIX shell-like 解析，因此带空格的 quoted val
 检测日志和 step summary 只输出变量名/来源，不输出 secret 值。
 
 ## 前置构建命令
+
+## CI 兼容命令
+
+`ci_compat_command` 用于处理目标项目自身的 CI 兼容性问题，不需要修改或推送上游源码。命令以 Bash 执行，工作目录为目标项目的临时 checkout；启用 `build_test` 时，test 和每个 build job 都会各自执行一次，因此补丁需要能够独立、重复运行。
+
+例如，为避免项目自定义 `PAGE_SIZE` 与 Android NDK 系统头文件宏冲突，可以在 CI 临时源码中调整项目常量名及其引用：
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+
+root = Path('src/core')
+for path in [*root.rglob('*.h'), *root.rglob('*.hpp'), *root.rglob('*.cpp')]:
+    text = path.read_text(encoding='utf-8')
+    updated = text.replace('PAGE_SIZE', 'kPageSize')
+    if updated != text:
+        path.write_text(updated, encoding='utf-8')
+PY
+```
+
+这只是一次性构建修补示例；正式修复仍应进入目标项目本身。`ci_compat_command` 当前是一个统一的构建前命令，不提供按内部步骤插入 pre/post 命令的能力；步骤级插入机制留待后续设计。自定义命令会执行任意 Bash 脚本，只应允许可信维护者触发。
+
 
 `pre_build_command` 会由共享的 `.github/scripts/android-ci/resolve-prebuild.py` helper 在 test job 和每个 build matrix job 中分别解析。
 
