@@ -171,7 +171,9 @@ jobs:
           test -f "$ndk_bin/llvm-strip.exe"
           "$ndk_bin/llvm-strip.exe" --version
           test -f "$ndk_bin/clang.exe"
-          printf '%s\\n' 'int windows_ndk_check(void) { return 1; }' > "$WINDOWS_ANDROID_FIXTURE/ndk-check.c"
+          cat > "$WINDOWS_ANDROID_FIXTURE/ndk-check.c" <<'EOF'
+          int windows_ndk_check(void) { return 1; }
+          EOF
           "$ndk_bin/clang.exe" --target=aarch64-linux-android35 --sysroot="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/windows-x86_64/sysroot" -c "$WINDOWS_ANDROID_FIXTURE/ndk-check.c" -o "$WINDOWS_ANDROID_FIXTURE/ndk-check.o"
           test -s "$WINDOWS_ANDROID_FIXTURE/ndk-check.o"
           mkdir -p "$WINDOWS_ANDROID_FIXTURE/out"
